@@ -1,0 +1,27 @@
+[project]
+name = "yggdrasil-mcp"
+version = "0.1.0"
+description = "A unified MCP server acting as an 'Everything Server' for AI agents, orchestrating specialized capability packs."
+requires-python = ">=3.12"
+dependencies = [
+    "mcp>=1.2.0",
+    "pydantic>=2.9.0",
+    "fastembed>=0.3.0",
+    "httpx>=0.27.0",
+    "sqlite-utils>=3.37",
+    "networkx>=3.4.2",
+    "openai>=1.59.0",
+    "typer>=0.12.0",
+]
+
+[project.scripts]
+yggdrasil = "yggdrasil_mcp.main:run"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["yggdrasil_mcp/tests"]
+pythonpath = ["."]
+addopts = "-ra -q"
