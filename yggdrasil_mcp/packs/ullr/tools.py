@@ -1,11 +1,11 @@
 import json
-import httpx
-from typing import Optional, Dict, Any, List
+from typing import Optional, List, Dict
 from mcp.server.fastmcp import FastMCP
 from yggdrasil_mcp.core.context import Domain
 from yggdrasil_mcp.core.policy.models import Action, ResourceType
 from yggdrasil_mcp.core.rpc import ygg_tool
-from yggdrasil_mcp.core.config import config
+from yggdrasil_mcp.packs.ullr.engine import ullr_engine
+from yggdrasil_mcp.packs.ullr.osint import osint_provider
 import logging
 
 logger = logging.getLogger(__name__)
@@ -14,45 +14,58 @@ def register_ullr_tools(mcp: FastMCP):
     
     @ygg_tool(
         mcp=mcp, 
-        name="ullr.search", 
+        name="ullr.deep_research", 
         domain=Domain.ULLR, 
         action=Action.READ, 
         resource_type=ResourceType.NETWORK,
-        description="Perform a lawful web search using the Tavily API."
+        description="High-OpSec deep research. Performs unauthenticated web search and extracts full content from top results."
     )
-    async def search(query: str, limit: int = 5) -> str:
-        # In a production app, the API key would be in config.
-        # For now, we'll try to get it from environment or return a mock if not set.
-        api_key = config.model_dump().get("tavily_api_key")
-        if not api_key:
-            return "Tavily API Key not configured. Please set YGG_TAVILY_API_KEY."
+    async def deep_research(query: str, limit: int = 3) -> str:
+        return await ullr_engine.deep_research(query, limit=limit)
 
-        try:
-            async with httpx.AsyncClient() as client:
-                resp = await client.post(
-                    "https://api.tavily.com/search",
-                    json={
-                        "api_key": api_key,
-                        "query": query,
-                        "search_depth": "basic",
-                        "max_results": limit
-                    },
-                    timeout=10.0
-                )
-                resp.raise_for_status()
-                data = resp.json()
-                
-                results = data.get("results", [])
-                if not results:
-                    return "No search results found."
-                
-                formatted = [f"### Ullr Search Results for '{query}':"]
-                for r in results:
-                    formatted.append(f"- **Title**: {r['title']}\n  **URL**: {r['url']}\n  **Snippet**: {r['content'][:200]}...")
-                return "\n".join(formatted)
-        except Exception as e:
-            logger.error(f"Ullr Search failed: {e}")
-            return f"Search failed: {str(e)}"
+    @ygg_tool(
+        mcp=mcp, 
+        name="ullr.osint_user", 
+        domain=Domain.ULLR, 
+        action=Action.READ, 
+        resource_type=ResourceType.NETWORK,
+        description="Check for a username's existence across multiple social and professional platforms."
+    )
+    async def osint_user(username: str) -> str:
+        results = await osint_provider.find_user(username)
+        if not results:
+            return f"No public profiles found for username: '{username}'."
+        
+        formatted = [f"### OSINT Results for '{username}':"]
+        for r in results:
+            formatted.append(f"- **{r['platform']}**: {r['url']}")
+        return "\n".join(formatted)
+
+    @ygg_tool(
+        mcp=mcp, 
+        name="ullr.recon_domain", 
+        domain=Domain.ULLR, 
+        action=Action.READ, 
+        resource_type=ResourceType.NETWORK,
+        description="Gather DNS intelligence and infrastructure mapping for a domain."
+    )
+    async def recon_domain(domain: str) -> str:
+        data = osint_provider.recon_domain(domain)
+        return json.dumps(data, indent=2)
+
+    @ygg_tool(
+        mcp=mcp, 
+        name="ullr.extract_site", 
+        domain=Domain.ULLR, 
+        action=Action.READ, 
+        resource_type=ResourceType.NETWORK,
+        description="Extract clean Markdown content from a specific URL without boilerplate."
+    )
+    async def extract_site(url: str) -> str:
+        content = await ullr_engine.extract_content(url)
+        if not content:
+            return "Failed to extract content from the provided URL."
+        return content
 
     @ygg_tool(
         mcp=mcp, 
@@ -76,6 +89,9 @@ def register_ullr_tools(mcp: FastMCP):
         return f"Citation pack for '{task_name}' saved to Ullr."
 
     return {
-        "search": search,
+        "deep_research": deep_research,
+        "osint_user": osint_user,
+        "recon_domain": recon_domain,
+        "extract_site": extract_site,
         "citation_pack": citation_pack
     }

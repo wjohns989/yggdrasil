@@ -106,8 +106,8 @@ yggdrasil_mcp/
 ### Phase 5: Advanced Packs (Ullr, Loki, Kvasir)
 **Goal:** Domain-specific capabilities.
 1.  **Kvasir:** [COMPLETED] Narrative memory tools (`kvasir.add_lore`, `kvasir.search_lore`) isolated from Muninn.
-2.  **Ullr:** [COMPLETED] `ullr.search` (Tavily/Exa wrapper) with "Citation Pack" generation.
-3.  **Loki:** [COMPLETED] Security tools (`loki.scan_deps`, `loki.analyze_config`, `loki.self_audit`) with "Safe Mode" defaults.
+2.  **Ullr:** [COMPLETED - SOVEREIGN V2] High-OpSec Deep Search & OSINT engine. No external APIs (Tavily removed). Supports unauthenticated DDG scraping, Trafilatura content extraction, and native Identity/Infrastructure reconnaissance.
+3.  **Loki:** [COMPLETED - PROFESSIONAL SUITE] Comprehensive security suite. Features SAST auditing (Bandit/Semgrep), stealthy network recon, filesystem secret hunting, and LLM-driven threat modeling (STRIDE/PASTA).
 
 ---
 
