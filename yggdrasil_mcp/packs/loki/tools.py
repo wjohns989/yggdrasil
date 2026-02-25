@@ -7,7 +7,9 @@ from yggdrasil_mcp.packs.loki.sast import loki_sast
 from yggdrasil_mcp.packs.loki.network import network_scanner
 from yggdrasil_mcp.packs.loki.secrets import secret_hunter
 from yggdrasil_mcp.packs.loki.intelligence import threat_modeler
+from yggdrasil_mcp.packs.loki.stealth import stealth_scanner
 from yggdrasil_mcp.storage.audit import audit_logger
+from yggdrasil_mcp.core.bus import bus, Event
 import asyncio
 import logging
 
@@ -15,6 +17,17 @@ logger = logging.getLogger(__name__)
 
 def register_loki_tools(mcp: FastMCP):
     
+    # Event Subscriber: Auto-recon on handoff
+    async def on_target_handoff(event: Event):
+        target_type = event.payload.get("target_type")
+        value = event.payload.get("value")
+        logger.info(f"Loki received target handoff from Ullr: {target_type}='{value}'")
+        # In a real background scenario, we might trigger a scan and store results in a database.
+        # For now, we log it. The tool `stealth_recon` remains the primary user trigger.
+        await stealth_scanner.fingerprint_osint_target({"type": target_type, "value": value})
+
+    bus.subscribe("ullr.target_handoff", on_target_handoff)
+
     @ygg_tool(
         mcp=mcp, 
         name="loki.audit_code", 
@@ -66,6 +79,17 @@ def register_loki_tools(mcp: FastMCP):
 
     @ygg_tool(
         mcp=mcp, 
+        name="loki.stealth_recon", 
+        domain=Domain.LOKI, 
+        action=Action.EXECUTE, 
+        resource_type=ResourceType.NETWORK,
+        description="Perform a discrete and untraceable vulnerability check on a target (IP or Domain)."
+    )
+    async def stealth_recon(target_type: str, value: str) -> str:
+        return await stealth_scanner.fingerprint_osint_target({"type": target_type, "value": value})
+
+    @ygg_tool(
+        mcp=mcp, 
         name="loki.scan_deps", 
         domain=Domain.LOKI, 
         action=Action.EXECUTE, 
@@ -110,6 +134,7 @@ def register_loki_tools(mcp: FastMCP):
         "hunt_secrets": hunt_secrets,
         "scan_network": scan_network,
         "generate_threat_model": generate_threat_model,
+        "stealth_recon": stealth_recon,
         "scan_deps": scan_deps,
         "self_audit": self_audit
     }

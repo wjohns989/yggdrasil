@@ -6,6 +6,12 @@ from yggdrasil_mcp.core.policy.models import Action, ResourceType
 from yggdrasil_mcp.core.rpc import ygg_tool
 from yggdrasil_mcp.packs.ullr.engine import ullr_engine
 from yggdrasil_mcp.packs.ullr.osint import osint_provider
+from yggdrasil_mcp.packs.ullr.visual import visual_intel
+from yggdrasil_mcp.packs.ullr.breach import breach_analyzer
+from yggdrasil_mcp.packs.ullr.darkweb import dark_search
+from yggdrasil_mcp.packs.ullr.intelligence import intel_correlator
+from yggdrasil_mcp.core.bus import bus, Event
+from uuid import uuid4
 import logging
 
 logger = logging.getLogger(__name__)
@@ -69,6 +75,100 @@ def register_ullr_tools(mcp: FastMCP):
 
     @ygg_tool(
         mcp=mcp, 
+        name="ullr.visual_search", 
+        domain=Domain.ULLR, 
+        action=Action.READ, 
+        resource_type=ResourceType.NETWORK,
+        description="Perform a sovereign reverse image search using Yandex (via GhostNetwork)."
+    )
+    async def visual_search(image_url: str) -> str:
+        results = await visual_intel.yandex_reverse_search(image_url)
+        if not results:
+            return "No visually similar results found."
+        
+        formatted = ["### Sovereign Visual Search Results:"]
+        for r in results:
+            formatted.append(f"- **{r['title']}**: {r['url']}")
+        return "\n".join(formatted)
+
+    @ygg_tool(
+        mcp=mcp, 
+        name="ullr.dark_search", 
+        domain=Domain.ULLR, 
+        action=Action.READ, 
+        resource_type=ResourceType.NETWORK,
+        description="Search for hidden services on the dark web via Ahmia (strictly via Tor)."
+    )
+    async def dark_search_tool(query: str) -> str:
+        results = await dark_search.ahmia_search(query)
+        if not results:
+            return "No dark web records found."
+        
+        formatted = [f"### Ahmia Dark Web Results for '{query}':"]
+        for r in results:
+            formatted.append(f"- **{r['title']}**\n  URL: {r['url']}\n  Snippet: {r['snippet']}")
+        return "\n".join(formatted)
+
+    @ygg_tool(
+        mcp=mcp, 
+        name="ullr.ghost_recon", 
+        domain=Domain.ULLR, 
+        action=Action.READ, 
+        resource_type=ResourceType.NETWORK,
+        description="Full-spectrum anonymous investigation across surface, deep, and dark web."
+    )
+    async def ghost_recon(query: str) -> str:
+        report = await intel_correlator.comprehensive_investigation(query)
+        return json.dumps(report, indent=2)
+
+    @ygg_tool(
+        mcp=mcp, 
+        name="ullr.match_face", 
+        domain=Domain.ULLR, 
+        action=Action.READ, 
+        resource_type=ResourceType.FILE,
+        description="Match a face in an image against a local gallery directory."
+    )
+    async def match_face(image_path: str, gallery_dir: str) -> str:
+        matches = visual_intel.local_face_match(image_path, gallery_dir)
+        if not matches:
+            return "No matches found in local gallery."
+        return f"Face matches found: {', '.join(matches)}"
+
+    @ygg_tool(
+        mcp=mcp, 
+        name="ullr.search_breach", 
+        domain=Domain.ULLR, 
+        action=Action.READ, 
+        resource_type=ResourceType.NETWORK,
+        description="Check if an email or username exists in public data breaches."
+    )
+    async def search_breach(identifier: str) -> str:
+        leaks = await breach_analyzer.check_leak(identifier)
+        if not leaks:
+            return f"No public breach records found for '{identifier}'."
+        return f"Breach records found in: {', '.join(leaks)}"
+
+    @ygg_tool(
+        mcp=mcp, 
+        name="ullr.handoff_to_loki", 
+        domain=Domain.ULLR, 
+        action=Action.BRIDGE, 
+        resource_type=ResourceType.TOOL,
+        description="Pass an OSINT finding (IP, Domain, Email) to Loki for discrete vulnerability check."
+    )
+    async def handoff_to_loki(target_type: str, value: str) -> str:
+        # Publish handoff event
+        await bus.publish(Event(
+            id=str(uuid4()),
+            type="ullr.target_handoff",
+            source="ullr",
+            payload={"target_type": target_type, "value": value}
+        ))
+        return f"Successfully handed off {target_type} '{value}' to Loki for discrete checking."
+
+    @ygg_tool(
+        mcp=mcp, 
         name="ullr.citation_pack", 
         domain=Domain.ULLR, 
         action=Action.WRITE, 
@@ -93,5 +193,11 @@ def register_ullr_tools(mcp: FastMCP):
         "osint_user": osint_user,
         "recon_domain": recon_domain,
         "extract_site": extract_site,
-        "citation_pack": citation_pack
+        "citation_pack": citation_pack,
+        "visual_search": visual_search,
+        "match_face": match_face,
+        "search_breach": search_breach,
+        "handoff_to_loki": handoff_to_loki,
+        "dark_search": dark_search_tool,
+        "ghost_recon": ghost_recon
     }
