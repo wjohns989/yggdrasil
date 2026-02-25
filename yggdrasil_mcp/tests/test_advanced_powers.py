@@ -22,8 +22,8 @@ async def test_ullr_to_loki_handoff(mock_mcp):
     
     handoff_tool = ullr_tools["handoff_to_loki"]
     
-    # 2. Mock Loki's stealth scanner to verify it was called
-    with patch("yggdrasil_mcp.packs.loki.tools.stealth_scanner.fingerprint_osint_target", new_callable=AsyncMock) as mock_fingerprint:
+    # 2. Mock Loki's shadow recon to verify it was called
+    with patch("yggdrasil_mcp.packs.loki.tools.shadow_recon.stealth_version_scan", new_callable=AsyncMock) as mock_scan:
         
         set_context(YggContext(active_domain=Domain.ULLR))
         
@@ -32,11 +32,8 @@ async def test_ullr_to_loki_handoff(mock_mcp):
         
         assert "handed off" in result
         
-        # 4. Give event bus a moment to process (since handlers are async tasks)
-        # Note: Our bus implementation uses asyncio.gather, so it should be deterministic.
-        # Wait for the handler to complete.
-        
-        mock_fingerprint.assert_called_once_with({"type": "ip", "value": "1.2.3.4"})
+        # 4. Verify background trigger
+        mock_scan.assert_called_once_with("1.2.3.4", [22, 80, 443, 8080])
 
 @pytest.mark.asyncio
 async def test_visual_search_mock(mock_mcp):

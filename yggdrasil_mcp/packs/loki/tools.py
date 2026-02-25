@@ -8,10 +8,14 @@ from yggdrasil_mcp.packs.loki.network import network_scanner
 from yggdrasil_mcp.packs.loki.secrets import secret_hunter
 from yggdrasil_mcp.packs.loki.intelligence import threat_modeler
 from yggdrasil_mcp.packs.loki.stealth import stealth_scanner
+from yggdrasil_mcp.packs.loki.shadow import shadow_recon
+from yggdrasil_mcp.packs.loki.vulnerabilities import vuln_analyzer
+from yggdrasil_mcp.packs.loki.breach_analysis import leak_parser
 from yggdrasil_mcp.storage.audit import audit_logger
 from yggdrasil_mcp.core.bus import bus, Event
 import asyncio
 import logging
+from typing import List
 
 logger = logging.getLogger(__name__)
 
@@ -21,10 +25,12 @@ def register_loki_tools(mcp: FastMCP):
     async def on_target_handoff(event: Event):
         target_type = event.payload.get("target_type")
         value = event.payload.get("value")
-        logger.info(f"Loki received target handoff from Ullr: {target_type}='{value}'")
-        # In a real background scenario, we might trigger a scan and store results in a database.
-        # For now, we log it. The tool `stealth_recon` remains the primary user trigger.
-        await stealth_scanner.fingerprint_osint_target({"type": target_type, "value": value})
+        logger.info(f"Loki Shadow Protocol: Auto-recon triggered for {target_type}='{value}'")
+        
+        if target_type in ["ip", "domain"]:
+            # Trigger untraceable shadow recon in background
+            ports = [22, 80, 443, 8080]
+            await shadow_recon.stealth_version_scan(value, ports)
 
     bus.subscribe("ullr.target_handoff", on_target_handoff)
 
@@ -90,6 +96,55 @@ def register_loki_tools(mcp: FastMCP):
 
     @ygg_tool(
         mcp=mcp, 
+        name="loki.shadow_recon", 
+        domain=Domain.LOKI, 
+        action=Action.EXECUTE, 
+        resource_type=ResourceType.NETWORK,
+        description="Perform a discrete and untraceable service version detection via Tor."
+    )
+    async def shadow_recon_tool(target: str, ports: List[int]) -> str:
+        results = await shadow_recon.stealth_version_scan(target, ports)
+        if not results:
+            return "No banners could be grabbed stealthily."
+        
+        # Correlate with CVEs
+        report = [f"### Shadow Recon Report for {target}"]
+        for r in results:
+            cves = await vuln_analyzer.match_banner_to_cve(r["banner"])
+            report.append(f"- **Port {r['port']}**: {r['banner']}")
+            if cves:
+                report.append(f"  - *Potential CVEs*: {', '.join([c['cve_id'] for c in cves])}")
+                
+        return "\n".join(report)
+
+    @ygg_tool(
+        mcp=mcp, 
+        name="loki.parse_leaks_sovereign", 
+        domain=Domain.LOKI, 
+        action=Action.READ, 
+        resource_type=ResourceType.FILE,
+        description="Search through local raw data breach dumps without external APIs."
+    )
+    async def parse_leaks_sovereign(pattern: str, dump_dir: str) -> str:
+        findings = leak_parser.search_local_dumps(pattern, dump_dir)
+        if not findings:
+            return f"No records found for pattern '{pattern}' in local dumps."
+        return json.dumps(findings, indent=2)
+
+    @ygg_tool(
+        mcp=mcp, 
+        name="loki.probe_vulnerability", 
+        domain=Domain.LOKI, 
+        action=Action.EXECUTE, 
+        resource_type=ResourceType.NETWORK,
+        description="Perform a discrete SQLi/XSS probe on a target URL."
+    )
+    async def probe_vulnerability(url: str, param: str) -> str:
+        result = await vuln_analyzer.probe_web_sqli(url, param)
+        return json.dumps(result, indent=2)
+
+    @ygg_tool(
+        mcp=mcp, 
         name="loki.scan_deps", 
         domain=Domain.LOKI, 
         action=Action.EXECUTE, 
@@ -135,6 +190,9 @@ def register_loki_tools(mcp: FastMCP):
         "scan_network": scan_network,
         "generate_threat_model": generate_threat_model,
         "stealth_recon": stealth_recon,
+        "shadow_recon": shadow_recon_tool,
+        "parse_leaks_sovereign": parse_leaks_sovereign,
+        "probe_vulnerability": probe_vulnerability,
         "scan_deps": scan_deps,
         "self_audit": self_audit
     }
