@@ -10,9 +10,11 @@ from yggdrasil_mcp.packs.ullr.visual import visual_intel
 from yggdrasil_mcp.packs.ullr.breach import breach_analyzer
 from yggdrasil_mcp.packs.ullr.darkweb import dark_search
 from yggdrasil_mcp.packs.ullr.intelligence import intel_correlator
+from yggdrasil_mcp.packs.ullr.metadata import metadata_analyzer, visual_fingerprinter
 from yggdrasil_mcp.core.bus import bus, Event
 from uuid import uuid4
 import logging
+import aiofiles
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +89,44 @@ def register_ullr_tools(mcp: FastMCP):
             return "No visually similar results found."
         
         formatted = ["### Sovereign Visual Search Results:"]
+        for r in results:
+            formatted.append(f"- **{r['title']}**: {r['url']}")
+        return "\n".join(formatted)
+
+    @ygg_tool(
+        mcp=mcp, 
+        name="ullr.analyze_image_metadata", 
+        domain=Domain.ULLR, 
+        action=Action.READ, 
+        resource_type=ResourceType.FILE,
+        description="Extract high-value intelligence metadata (EXIF, GPS, Hardware) from a local image file."
+    )
+    async def analyze_image_metadata(image_path: str) -> str:
+        async with aiofiles.open(image_path, mode='rb') as f:
+            data = await f.read()
+            metadata = metadata_analyzer.extract_from_bytes(data)
+            phash = visual_fingerprinter.generate_phash(data)
+            
+        return json.dumps({
+            "path": image_path,
+            "metadata": metadata,
+            "phash": phash
+        }, indent=2)
+
+    @ygg_tool(
+        mcp=mcp, 
+        name="ullr.visual_search_sota", 
+        domain=Domain.ULLR, 
+        action=Action.READ, 
+        resource_type=ResourceType.NETWORK,
+        description="Perform a SOTA reverse image search using Yandex (via GhostBrowser)."
+    )
+    async def visual_search_sota(image_url: str) -> str:
+        results = await yandex_sota.search(image_url)
+        if not results:
+            return "No visually similar results found via SOTA browser search."
+        
+        formatted = ["### SOTA Visual Search Results:"]
         for r in results:
             formatted.append(f"- **{r['title']}**: {r['url']}")
         return "\n".join(formatted)
@@ -195,9 +235,11 @@ def register_ullr_tools(mcp: FastMCP):
         "extract_site": extract_site,
         "citation_pack": citation_pack,
         "visual_search": visual_search,
+        "visual_search_sota": visual_search_sota,
         "match_face": match_face,
         "search_breach": search_breach,
         "handoff_to_loki": handoff_to_loki,
         "dark_search": dark_search_tool,
-        "ghost_recon": ghost_recon
+        "ghost_recon": ghost_recon,
+        "analyze_image_metadata": analyze_image_metadata
     }
