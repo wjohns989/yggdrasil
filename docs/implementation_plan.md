@@ -76,30 +76,25 @@ yggdrasil_mcp/
 
 ### Phase 1: Core Foundation & Policy Engine
 **Goal:** A running MCP server that does "nothing" but strictly enforces rules and reports status.
-1.  **Scaffold:** Setup `.venv`, `pyproject.toml`, git repo, and basic directory structure.
-    ```bash
-    python -m venv .venv
-    source .venv/bin/activate  # or .venv\Scripts\activate on Windows
-    pip install -e .
-    ```
-2.  **Config & Policy:** Implement `yggdrasil_mcp.core.config` and `yggdrasil_mcp.policy.engine`. Define `Domain` (muninn, kvasir, etc.) and `Scope` (global, project).
-3.  **MCP Server Stub:** Implement `yggdrasil_mcp.main` using MCP SDK. Expose `ygg.status` tool.
-4.  **Audit Log:** Implement `yggdrasil_mcp.storage.audit` to log every tool call (even if empty).
-5.  **Verification:** Test policy enforcement (e.g., preventing Cross-Domain access without a Bridge token).
+1.  **Scaffold:** [COMPLETED] Setup `.venv`, `pyproject.toml`, git repo, and basic directory structure.
+2.  **Config & Policy:** [COMPLETED] Implement `yggdrasil_mcp.core.config` and `yggdrasil_mcp.policy.engine`. Define `Domain` (muninn, kvasir, etc.) and `Scope` (global, project).
+3.  **MCP Server Stub:** [COMPLETED] Implement `yggdrasil_mcp.main` using MCP SDK. Expose `ygg.status` tool.
+4.  **Audit Log:** [COMPLETED] Implement `yggdrasil_mcp.storage.audit` to log every tool call (even if empty).
+5.  **Verification:** [COMPLETED] Test policy enforcement (e.g., preventing Cross-Domain access without a Bridge token).
 
 ### Phase 2: Storage & Local AI Plumbing
 **Goal:** The system can "remember" and "think" using local resources.
-1.  **Unified Vector Store:** Implement `yggdrasil_mcp.storage.vector` supporting `fastembed` and `ollama`.
-2.  **LLM Client:** Implement `yggdrasil_mcp.providers.llm` connecting to LM Studio/Ollama.
-3.  **Health Checks:** Implement `yggdrasil_mcp.providers.health` to probe local ports (11434, 1234).
-4.  **Verification:** Test embedding generation and simple LLM completion loop.
+1.  **Unified Vector Store:** [COMPLETED] Implement `yggdrasil_mcp.storage.vector` supporting `fastembed` and `ollama` (via ChromaDB isolation).
+2.  **LLM Client:** [COMPLETED] Implement `yggdrasil_mcp.providers.llm` connecting to LM Studio/Ollama with auto-fallback.
+3.  **Health Checks:** [COMPLETED] Implement `yggdrasil_mcp.providers.health` to probe local ports.
+4.  **Verification:** [COMPLETED] Test embedding generation and domain-isolated vector search.
 
 ### Phase 3: Muninn (Memory) & Mimir (Routing)
 **Goal:** Port Muninn's core memory features and add intelligent routing.
-1.  **Muninn Pack:** Implement `muninn.add_memory`, `muninn.search_memory`, `muninn.hunt_memory`. Use `yggdrasil_mcp.storage` layers.
-2.  **Mimir Pack:** Implement `mimir.route` (plan) and `mimir.dispatch` (execute).
-3.  **Events:** Wire up `memory_added` events.
-4.  **Verification:** E2E test: Add memory -> Search memory -> Verify retrieval.
+1.  **Muninn Pack:** [COMPLETED] Implement `muninn.add_memory`, `muninn.search_memory`, `muninn.hunt_memory`. Use `yggdrasil_mcp.storage` layers.
+2.  **Mimir Pack:** [COMPLETED] Implement `mimir.route` (plan) and `mimir.dispatch` (execute).
+3.  **Events:** [COMPLETED] Wire up `memory_added` events.
+4.  **Verification:** [COMPLETED] E2E test: Add memory -> Search memory -> Verify retrieval (Enforced via @ygg_tool policy check).
 
 ### Phase 4: Interop Relay (IRP/1)
 **Goal:** Connect CLI ecosystems (Claude, Codex, Gemini).
@@ -110,9 +105,9 @@ yggdrasil_mcp/
 
 ### Phase 5: Advanced Packs (Ullr, Loki, Kvasir)
 **Goal:** Domain-specific capabilities.
-1.  **Kvasir:** Narrative memory tools (`kvasir.add_lore`, `kvasir.search_lore`) isolated from Muninn.
-2.  **Ullr:** `ullr.search` (Tavily/Exa wrapper) with "Citation Pack" generation.
-3.  **Loki:** Security tools (`loki.scan_deps`, `loki.analyze_config`) with "Safe Mode" defaults.
+1.  **Kvasir:** [COMPLETED] Narrative memory tools (`kvasir.add_lore`, `kvasir.search_lore`) isolated from Muninn.
+2.  **Ullr:** [COMPLETED] `ullr.search` (Tavily/Exa wrapper) with "Citation Pack" generation.
+3.  **Loki:** [COMPLETED] Security tools (`loki.scan_deps`, `loki.analyze_config`, `loki.self_audit`) with "Safe Mode" defaults.
 
 ---
 
