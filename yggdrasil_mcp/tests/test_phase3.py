@@ -33,7 +33,7 @@ async def test_muninn_add_memory_policy_enforcement(mock_mcp, tmp_path):
         
         result = await add_memory_tool(content="test", memory_id="1")
         assert "Successfully added memory" in result
-        mock_vs.add_text.assert_called_once()
+        mock_vs.upsert_text.assert_called_once()
         
         # Verify Audit Log
         rows = list(audit_logger.db["access_log"].rows)
