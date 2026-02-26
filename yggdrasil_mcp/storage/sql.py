@@ -52,9 +52,15 @@ class SQLStorage:
         }, replace=True)
 
     def search_keyword(self, query: str, domain: str, limit: int = 10) -> List[Dict[str, Any]]:
-        """Perform FTS5 keyword search."""
-        # sqlite-utils .search() handles the FTS matching
-        results = list(self.db["memories"].search(query, where=f"domain = '{domain}'", limit=limit))
+        """Perform FTS5 keyword search using parameterized query."""
+        # Use .search() with proper filtering to avoid SQLi
+        # sqlite-utils .search() handles the FTS matching securely
+        results = list(self.db["memories"].search(
+            query, 
+            where="domain = :domain", 
+            where_args={"domain": domain}, 
+            limit=limit
+        ))
         return results
 
 import json

@@ -1,9 +1,16 @@
 import json
+import time
+import httpx
+from typing import Optional, List, Dict, Any
 from mcp.server.fastmcp import FastMCP
 from yggdrasil_mcp.core.context import Domain
 from yggdrasil_mcp.core.policy.models import Action, ResourceType
 from yggdrasil_mcp.core.rpc import ygg_tool
+from yggdrasil_mcp.core.policy.redaction import redaction_engine
+from yggdrasil_mcp.packs.interop.models import IRPEnvelope, IRPResponse
+from yggdrasil_mcp.packs.interop.adapters.cli import ADAPTERS
 from yggdrasil_mcp.providers.llm import llm_service
+from yggdrasil_mcp.packs.ullr.intelligence import intel_correlator
 import logging
 
 logger = logging.getLogger(__name__)
@@ -16,57 +23,108 @@ def register_mimir_tools(mcp: FastMCP):
         domain=Domain.MIMIR, 
         action=Action.READ, 
         resource_type=ResourceType.TOOL,
-        description="Analyze a user instruction and generate a JSON plan determining the appropriate Yggdrasil domain and tool to use."
+        description="Analyze instruction and determine appropriate Domain/Pack."
     )
     async def route(instruction: str) -> str:
-        prompt = f"""
-        You are Mimir, the intelligent router for the Yggdrasil MCP Suite.
-        Analyze the following instruction and determine which capability pack (Domain) and action is most appropriate.
-        
-        Available Domains:
-        - MUNINN: Coding memory and technical knowledge.
-        - KVASIR: Narrative, worldbuilding, roleplay memory.
-        - ULLR: Open web research and citation.
-        - LOKI: Security analysis and OSINT.
-        
-        Instruction: "{instruction}"
-        
-        Respond ONLY with a JSON object in this format:
-        {{
-            "domain": "<SELECTED_DOMAIN_UPPERCASE>",
-            "suggested_action": "<read|write|execute>",
-            "rationale": "<Brief explanation>"
-        }}
-        """
-        
+        prompt = f"Analyze: '{instruction}'. Respond ONLY JSON: {{\"domain\": \"...\", \"suggested_action\": \"...\", \"rationale\": \"...\"}}"
         try:
-            # We enforce JSON output structure in the prompt.
-            # In a production setup with OpenAI SDK, we would use response_format={"type": "json_object"}
-            # However, since we support local models (Ollama/LMStudio), we handle raw text and parse it.
             response = await llm_service.generate(prompt)
-            # Find JSON block if wrapped in markdown
             if "```json" in response:
                 response = response.split("```json")[1].split("```")[0]
-            elif "```" in response:
-                response = response.split("```")[1].split("```")[0]
-                
             plan = json.loads(response.strip())
             return json.dumps(plan, indent=2)
         except Exception as e:
-            logger.error(f"Routing failed: {e}")
-            return json.dumps({
-                "domain": "UNKNOWN",
-                "suggested_action": "read",
-                "rationale": f"Routing analysis failed due to error: {str(e)}"
-            }, indent=2)
+            return json.dumps({"domain": "UNKNOWN", "error": str(e)})
 
     @ygg_tool(
         mcp=mcp, 
-        name="mimir.dispatch", 
+        name="mimir.relay", 
         domain=Domain.MIMIR, 
-        action=Action.EXECUTE, 
+        action=Action.BRIDGE, 
         resource_type=ResourceType.TOOL,
-        description="Not currently implemented in Phase 3. Mimir dispatch requires MCP Call Tool capabilities."
+        description="Relay instruction to another agent (Claude, Codex, Gemini) via IRP/1."
     )
-    async def dispatch(plan_json: str) -> str:
-        return "Dispatch is a placeholder for future MCP multi-agent task execution."
+    async def relay(envelope_json: str) -> str:
+        try:
+            data = json.loads(envelope_json)
+            envelope = IRPEnvelope(**data)
+        except Exception as e:
+            return IRPResponse(irp_id="unknown", status="error", provider="mimir", output=str(e)).model_dump_json()
+
+        if envelope.hop.count >= envelope.hop.max:
+            return IRPResponse(irp_id=envelope.id, status="error", provider="mimir", output="Hop limit exceeded.").model_dump_json()
+
+        target = envelope.to.target
+        if target == "auto":
+            target = envelope.to.candidates[0] if envelope.to.candidates else "claude"
+
+        if target in envelope.hop.path:
+            return IRPResponse(irp_id=envelope.id, status="error", provider="mimir", output=f"Relay loop: {target}").model_dump_json()
+
+        if target not in ADAPTERS:
+            return IRPResponse(irp_id=envelope.id, status="error", provider="mimir", output=f"Unsupported: {target}").model_dump_json()
+
+        adapter = ADAPTERS[target]
+        raw_prompt = envelope.request.instruction
+        for input_item in envelope.request.inputs:
+            raw_prompt += f"\n\n--- {input_item.name} ---\n{input_item.content}"
+
+        prompt = redaction_engine.redact(raw_prompt) if envelope.policy.redaction != "off" else raw_prompt
+        start_time = time.time()
+        result = await adapter.generate(prompt[:envelope.policy.max_prompt_chars])
+        
+        return IRPResponse(
+            irp_id=envelope.id,
+            status="ok" if result["status"] == "ok" else "error",
+            provider=target,
+            output=result["output"][:envelope.policy.max_output_chars],
+            metrics={"latency_ms": int((time.time() - start_time) * 1000)}
+        ).model_dump_json()
+
+    @ygg_tool(
+        mcp=mcp, 
+        name="mimir.dead_web_search", 
+        domain=Domain.MIMIR, 
+        action=Action.READ, 
+        resource_type=ResourceType.NETWORK,
+        description="Search for archived/deleted versions of a webpage using the Wayback Machine."
+    )
+    async def dead_web_search(url: str) -> str:
+        api_url = f"https://archive.org/wayback/available?url={url}"
+        async with httpx.AsyncClient() as client:
+            try:
+                resp = await client.get(api_url)
+                data = resp.json()
+                snapshots = data.get("archived_snapshots", {})
+                if not snapshots:
+                    return f"No archived snapshots found for {url}."
+                
+                closest = snapshots.get("closest", {})
+                return json.dumps({
+                    "url": url,
+                    "archived_url": closest.get("url"),
+                    "timestamp": closest.get("timestamp"),
+                    "available": closest.get("available")
+                }, indent=2)
+            except Exception as e:
+                return f"Archival search failed: {str(e)}"
+
+    @ygg_tool(
+        mcp=mcp, 
+        name="mimir.total_recall", 
+        domain=Domain.MIMIR, 
+        action=Action.READ, 
+        resource_type=ResourceType.TOOL,
+        description="Comprehensive 'Total Information Awareness' report on an individual/entity."
+    )
+    async def total_recall(target: str) -> str:
+        # Orchestrate Ullr Ghost Recon + Breach Check
+        report = await intel_correlator.comprehensive_investigation(target)
+        return json.dumps(report, indent=2)
+
+    return {
+        "route": route,
+        "relay": relay,
+        "dead_web_search": dead_web_search,
+        "total_recall": total_recall
+    }

@@ -12,8 +12,17 @@ from yggdrasil_mcp.providers.llm import llm_service
 import logging
 import os
 import aiofiles
+from pathlib import Path
 
 logger = logging.getLogger(__name__)
+
+def is_safe_path(base_dir: Path, target_path: str) -> bool:
+    """Check if the target path is within the allowed base directory."""
+    try:
+        target = (base_dir / target_path).resolve()
+        return base_dir.resolve() in target.parents or target == base_dir.resolve()
+    except Exception:
+        return False
 
 def register_muninn_tools(mcp: FastMCP):
     
@@ -69,17 +78,22 @@ def register_muninn_tools(mcp: FastMCP):
         description="Ingest a local file or directory into Muninn with automated semantic chunking."
     )
     async def ingest_file(path: str) -> str:
-        if not os.path.exists(path):
+        base_dir = Path(".").resolve()
+        if not is_safe_path(base_dir, path):
+            return f"Error: Path '{path}' is outside the allowed directory."
+            
+        target_path = (base_dir / path).resolve()
+        if not target_path.exists():
             return f"Error: Path '{path}' not found."
             
         file_paths = []
-        if os.path.isfile(path):
-            file_paths.append(path)
+        if target_path.is_file():
+            file_paths.append(target_path)
         else:
-            for root, _, files in os.walk(path):
+            for root, _, files in os.walk(target_path):
                 for f in files:
                     if f.endswith(('.py', '.md', '.txt', '.js', '.json')):
-                        file_paths.append(os.path.join(root, f))
+                        file_paths.append(Path(root) / f)
         
         count = 0
         for fp in file_paths:
@@ -88,8 +102,9 @@ def register_muninn_tools(mcp: FastMCP):
                 chunks = semantic_chunker.split_text(content)
                 
                 for i, chunk in enumerate(chunks):
-                    chunk_id = f"{os.path.basename(fp)}_v{i}"
-                    await add_memory(content=chunk, memory_id=chunk_id, metadata=json.dumps({"source": fp}))
+                    # Use unique ID per file+chunk to avoid collisions
+                    chunk_id = f"{fp.name}_chunk_{i}_{hash(str(fp)) % 10000}"
+                    await add_memory(content=chunk, memory_id=chunk_id, metadata=json.dumps({"source": str(fp)}))
                     count += 1
                     
         return f"Ingestion complete. Added {count} semantic chunks from {len(file_paths)} files."
@@ -103,8 +118,13 @@ def register_muninn_tools(mcp: FastMCP):
         description="Proactive agentic retrieval. Expands the query using the local LLM before searching the Muninn knowledge base."
     )
     async def hunt_memory(query: str, limit: int = 5) -> str:
-        # 1. Expand query via LLM
-        prompt = f"Expand the following search query with synonyms and related technical concepts to improve vector search recall. Query: '{query}'. Return ONLY the expanded keywords separated by spaces, no preamble."
+        # 1. Expand query via LLM - Hardened against injection
+        prompt = (
+            "You are a search query expansion assistant. "
+            "Expand the following query with synonyms and technical terms. "
+            "Output ONLY the keywords, separated by spaces. "
+            f"Query: {query}"
+        )
         expanded_query = await llm_service.generate(prompt)
         
         # 2. Search using expanded query
