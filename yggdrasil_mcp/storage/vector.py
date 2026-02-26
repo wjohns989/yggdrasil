@@ -27,6 +27,40 @@ class VectorStore:
             metadata={"hnsw:space": "cosine"} # Default to cosine similarity
         )
 
+    async def upsert_text(self, text: str, identifier: str, metadata: Dict[str, Any] = None):
+        """Add or update a text entry."""
+        ctx = get_context()
+        collection = self._get_collection(ctx.active_domain)
+        embedding = await embedding_service.embed_query(text)
+        
+        kwargs = {
+            "ids": [identifier],
+            "embeddings": [embedding],
+            "documents": [text]
+        }
+        if metadata:
+            kwargs["metadatas"] = [metadata]
+            
+        collection.upsert(**kwargs)
+        logger.debug(f"Upserted vector to {ctx.active_domain.value}: {identifier}")
+
+    async def batch_add_text(self, texts: List[str], ids: List[str], metadatas: List[Dict[str, Any]] = None):
+        """Efficiently add multiple entries."""
+        ctx = get_context()
+        collection = self._get_collection(ctx.active_domain)
+        embeddings = await embedding_service.embed_text(texts)
+        
+        kwargs = {
+            "ids": ids,
+            "embeddings": embeddings,
+            "documents": texts
+        }
+        if metadatas:
+            kwargs["metadatas"] = metadatas
+            
+        collection.add(**kwargs)
+        logger.debug(f"Batch added {len(ids)} vectors to {ctx.active_domain.value}")
+
     async def add_text(self, text: str, identifier: str, metadata: Dict[str, Any] = None):
         """Add a single text entry to the current active domain."""
         ctx = get_context()
